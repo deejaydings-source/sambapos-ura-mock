@@ -1,0 +1,148 @@
+﻿<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>SambaPOS URA Mock Dashboard</title>
+    <link rel="stylesheet" href="style.css">
+</head>
+<body>
+    <header class="top-bar">
+        <div>
+            <h1>SambaPOS URA Mock Dashboard</h1>
+            <p class="tagline">Monitor mocked URA queue activity across all channels.</p>
+        </div>
+        <button id="refresh" type="button">Refresh Now</button>
+    </header>
+
+    <main class="layout" id="dashboard">
+        <section class="panel" data-status="pending">
+            <header>
+                <h2>Pending</h2>
+                <p class="panel-count">Loading…</p>
+            </header>
+            <ul class="panel-list" aria-live="polite"></ul>
+        </section>
+        <section class="panel" data-status="sent">
+            <header>
+                <h2>Sent</h2>
+                <p class="panel-count">Loading…</p>
+            </header>
+            <ul class="panel-list" aria-live="polite"></ul>
+        </section>
+        <section class="panel" data-status="failed">
+            <header>
+                <h2>Failed</h2>
+                <p class="panel-count">Loading…</p>
+            </header>
+            <ul class="panel-list" aria-live="polite"></ul>
+        </section>
+    </main>
+
+    <template id="queue-item-template">
+        <li class="queue-item">
+            <div class="queue-item__primary">
+                <strong class="queue-item__title"></strong>
+                <span class="queue-item__subtitle"></span>
+            </div>
+            <small class="queue-item__meta"></small>
+        </li>
+    </template>
+
+    <footer class="footer">
+        <small>Data auto-refreshes every 30 seconds. Powered by GitHub Pages.</small>
+    </footer>
+
+    <script>
+        const REPO = "deejaydings-source/sambapos-ura-mock";
+        const BRANCH = "main";
+        const STATUSES = [
+            { key: "pending", title: "Pending" },
+            { key: "sent", title: "Sent" },
+            { key: "failed", title: "Failed" }
+        ];
+        const REFRESH_INTERVAL = 30000;
+
+        const template = document.getElementById("queue-item-template");
+        const panels = new Map(
+            STATUSES.map(({ key }) => [
+                key,
+                document.querySelector(`.panel[data-status="${key}"]`)
+            ])
+        );
+
+        async function fetchQueue(status) {
+            const url = `https://raw.githubusercontent.com/${REPO}/${BRANCH}/data/${status}/queue.json?${Date.now()}`;
+            const response = await fetch(url);
+
+            if (response.status === 404) {
+                return [];
+            }
+
+            if (!response.ok) {
+                throw new Error(`Failed to fetch ${status} queue: ${response.status}`);
+            }
+
+            return response.json();
+        }
+
+        function renderStatus(status, items) {
+            const panel = panels.get(status);
+            if (!panel) {
+                return;
+            }
+
+            const countEl = panel.querySelector(".panel-count");
+            const listEl = panel.querySelector(".panel-list");
+            listEl.innerHTML = "";
+
+            if (!items.length) {
+                const empty = document.createElement("li");
+                empty.className = "queue-item queue-item--empty";
+                empty.textContent = "No records available";
+                listEl.appendChild(empty);
+            } else {
+                for (const item of items) {
+                    const node = template.content.firstElementChild.cloneNode(true);
+                    node.querySelector(".queue-item__title").textContent = item.title || item.invoice || item.id || "Untitled";
+                    node.querySelector(".queue-item__subtitle").textContent = item.customer || item.description || "";
+                    node.querySelector(".queue-item__meta").textContent = item.updated_at || item.created_at || new Date().toLocaleString();
+                    listEl.appendChild(node);
+                }
+            }
+
+            countEl.textContent = `${items.length} item${items.length === 1 ? "" : "s"}`;
+        }
+
+        async function refreshDashboard() {
+            for (const { key } of STATUSES) {
+                const panel = panels.get(key);
+                const countEl = panel.querySelector(".panel-count");
+                countEl.textContent = "Loading…";
+            }
+
+            const tasks = STATUSES.map(async ({ key }) => {
+                try {
+                    const items = await fetchQueue(key);
+                    renderStatus(key, items);
+                } catch (error) {
+                    const panel = panels.get(key);
+                    panel.querySelector(".panel-count").textContent = "Error";
+                    const listEl = panel.querySelector(".panel-list");
+                    listEl.innerHTML = "";
+                    const errorItem = document.createElement("li");
+                    errorItem.className = "queue-item queue-item--error";
+                    errorItem.textContent = error.message;
+                    listEl.appendChild(errorItem);
+                }
+            });
+
+            await Promise.all(tasks);
+        }
+
+        document.getElementById("refresh").addEventListener("click", refreshDashboard);
+        refreshDashboard();
+        setInterval(refreshDashboard, REFRESH_INTERVAL);
+    </script>
+</body>
+</html>
